@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sponge & Bubble Tetris</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Gaegu', Courier, monospace;
+            background: linear-gradient(135deg, #e0f2fe 0%, #f0fdf4 100%);
+            overflow-x: hidden;
+        }
+        /* 스폰지 느낌의 말랑말랑한 애니메이션 */
+        @keyframes squish {
+            0% { transform: scale(1, 1); }
+            30% { transform: scale(1.15, 0.85); }
+            60% { transform: scale(0.9, 1.1); }
+            100% { transform: scale(1, 1); }
+        }
+        .squish-effect {
+            animation: squish 0.4s ease-out;
+        }
+        /* 버블이 둥실둥실 떠다니는 배경 효과 */
+        .bubble {
+            position: absolute;
+            bottom: -50px;
+            background: rgba(255, 255, 255, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            border-radius: 50%;
+            box-shadow: inset -5px -5px 10px rgba(0,0,0,0.05), inset 5px 5px 10px rgba(255,255,255,0.8);
+            animation: floatUp 8s infinite linear;
+            pointer-events: none;
+            z-index: 0;
+        }
+        @keyframes floatUp {
+            0% {
+                transform: translateY(0) translateX(0) scale(1);
+                opacity: 0;
+            }
+            10% {
+                opacity: 0.6;
+            }
+            90% {
+                opacity: 0.6;
+            }
+            100% {
+                transform: translateY(-110vh) translateX(var(--custom-drift)) scale(1.2);
+                opacity: 0;
+            }
+        }
+        /* 네온 버블 테두리 */
+        .bubble-glow {
+            box-shadow: 0 0 15px rgba(14, 165, 233, 0.4), inset 0 0 10px rgba(14, 165, 233, 0.2);
+        }
+    </style>
+</head>
+<body class="relative min-h-screen flex flex-col items-center justify-between p-4 selection:bg-sky-200">
+
+    <!-- 배경 버블 컨테이너 -->
+    <div id="bg-bubbles" class="absolute inset-0 overflow-hidden select-none z-0"></div>
+
+    <!-- 메인 컨텐츠 영역 -->
+    <div class="w-full max-w-4xl z-10 flex flex-col items-center">
+        <!-- 타이틀 헤더 -->
+        <header class="text-center mb-4 mt-2">
+            <h1 class="text-4xl md:text-5xl font-extrabold text-sky-600 drop-shadow-sm flex items-center justify-center gap-2">
+                <i class="fa-solid fa-soap text-sky-400 animate-bounce"></i> 
+                말랑 스폰지 & 버블 테트리스
+                <i class="fa-solid fa-soap text-sky-400 animate-bounce" style="animation-delay: 0.2s"></i>
+            </h1>
+            <p class="text-gray-500 text-sm md:text-base mt-1">말랑말랑한 스폰지 조각과 청량한 비눗방울 소리의 만남!</p>
+        </header>
+
+        <!-- 게임 레이아웃 (반응형) -->
+        <div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            
+            <!-- 왼쪽: 상태판 (점수, 레벨, 라인) -->
+            <div class="lg:col-span-3 flex flex-col gap-4 justify-between">
+                <!-- 스코어보드 -->
+                <div class="bg-white/80 backdrop-blur-md rounded-2xl p-5 border-4 border-sky-200 shadow-lg flex flex-col gap-4">
+                    <div class="text-center border-b-2 border-dashed border-sky-100 pb-2">
+                        <span class="text-lg font-bold text-gray-400 block uppercase tracking-wider">SCORE</span>
+                        <span id="score-val" class="text-4xl font-extrabold text-sky-500">0</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-center">
+                        <div class="bg-sky-50/50 rounded-xl p-2 border border-sky-100">
+                            <span class="text-xs font-semibold text-gray-400 block">LEVEL</span>
+                            <span id="level-val" class="text-xl font-bold text-indigo-500">1</span>
+                        </div>
+                        <div class="bg-emerald-50/50 rounded-xl p-2 border border-emerald-100">
+                            <span class="text-xs font-semibold text-gray-400 block">LINES</span>
+                            <span id="lines-val" class="text-xl font-bold text-emerald-500">0</span>
+                        </div>
+                    </div>
+                    <!-- 음소거 토글 버튼 -->
+                    <button id="mute-btn" class="w-full py-2 bg-sky-100 hover:bg-sky-200 text-sky-700 font-bold rounded-xl transition duration-200 flex items-center justify-center gap-2 border border-sky-300">
+                        <i id="mute-icon" class="fa-solid fa-volume-high"></i>
+                        <span id="mute-text">사운드 켜짐</span>
+                    </button>
+                </div>
+
+                <!-- 플레이 가이드 -->
+                <div class="bg-white/80 backdrop-blur-md rounded-2xl p-4 border-4 border-emerald-200 shadow-lg hidden lg:block">
+                    <h3 class="font-bold text-emerald-700 mb-2 border-b-2 border-emerald-100 pb-1 flex items-center gap-2">
+                        <i class="fa-solid fa-circle-question"></i> 조작 방법
+                    </h3>
+                    <ul class="text-sm text-gray-600 space-y-2">
+                        <li class="flex justify-between"><span><kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">←</kbd> <kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">→</kbd></span> <span>이동</span></li>
+                        <li class="flex justify-between"><span><kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">↑</kbd> 또는 <kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">X</kbd></span> <span>시계 회전</span></li>
+                        <li class="flex justify-between"><span><kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">Z</kbd></span> <span>반시계 회전</span></li>
+                        <li class="flex justify-between"><span><kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">↓</kbd></span> <span>소프트 드롭</span></li>
+                        <li class="flex justify-between"><span><kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">Space</kbd></span> <span>하드 드롭</span></li>
+                        <li class="flex justify-between"><span><kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">C</kbd> 또는 <kbd class="px-1.5 py-0.5 bg-gray-100 border rounded">Shift</kbd></span> <span>조각 홀드</span></li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 가운데: 메인 게임판 -->
+            <div class="lg:col-span-6 flex flex-col items-center">
+                <div id="canvas-container" class="relative bg-white/60 backdrop-blur-md p-3 rounded-3xl border-8 border-sky-300 shadow-2xl overflow-hidden bubble-glow flex justify-center items-center">
+                    <canvas id="game-canvas" class="bg-sky-50/20 rounded-xl max-w-full block" width="300" height="600"></canvas>
+                    
+                    <!-- 스타트 / 게임오버 오버레이 -->
+                    <div id="game-overlay" class="absolute inset-0 bg-sky-900/60 backdrop-blur-sm flex flex-col justify-center items-center text-center p-6 transition-all duration-300">
+                        <div class="bg-white p-6 rounded-2xl border-4 border-sky-400 shadow-2xl max-w-xs transform scale-100 transition-transform">
+                            <h2 id="overlay-title" class="text-3xl font-extrabold text-sky-600 mb-2">말랑 테트리스</h2>
+                            <p id="overlay-desc" class="text-gray-500 mb-6 text-sm">달콤하고 귀여운 스폰지 블록들을 쌓아 물방울을 터트려보세요!</p>
+                            <button id="start-btn" class="w-full py-3 bg-gradient-to-r from-sky-400 to-emerald-400 hover:from-sky-500 hover:to-emerald-500 text-white font-extrabold text-lg rounded-xl shadow-lg hover:shadow-xl transform active:scale-95 transition duration-150">
+                                게임 시작하기
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 오른쪽: 넥스트 / 홀드 -->
+            <div class="lg:col-span-3 flex lg:flex-col gap-4 justify-between lg:justify-start">
+                <!-- 넥스트 조각 -->
+                <div class="bg-white/80 backdrop-blur-md rounded-2xl p-4 border-4 border-sky-200 shadow-lg flex-1 text-center flex flex-col items-center justify-center">
+                    <span class="text-md font-bold text-sky-400 block mb-2 uppercase tracking-wider">NEXT SPONGE</span>
+                    <div class="w-24 h-24 bg-sky-50/50 rounded-xl border border-sky-100 flex items-center justify-center relative">
+                        <canvas id="next-canvas" width="90" height="90"></canvas>
+                    </div>
+                </div>
+
+                <!-- 홀드 조각 -->
+                <div class="bg-white/80 backdrop-blur-md rounded-2xl p-4 border-4 border-indigo-200 shadow-lg flex-1 text-center flex flex-col items-center justify-center">
+                    <span class="text-md font-bold text-indigo-400 block mb-2 uppercase tracking-wider">HOLD SPONGE</span>
+                    <div class="w-24 h-24 bg-indigo-50/50 rounded-xl border border-indigo-100 flex items-center justify-center relative">
+                        <canvas id="hold-canvas" width="90" height="90"></canvas>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- 모바일 터치 조작 인터페이스 (모바일 기기에서만 유용하게 표시) -->
+        <div class="w-full max-w-md mt-6 bg-white/70 backdrop-blur-md rounded-2xl p-3 border-2 border-sky-200 shadow-md grid grid-cols-5 gap-2 lg:hidden">
+            <button id="ctrl-hold" class="bg-indigo-100 active:bg-indigo-200 text-indigo-700 p-3 rounded-xl font-bold flex flex-col items-center justify-center text-xs">
+                <i class="fa-solid fa-retweet text-lg mb-1"></i>홀드
+            </button>
+            <button id="ctrl-left" class="bg-sky-100 active:bg-sky-200 text-sky-700 p-3 rounded-xl font-bold flex flex-col items-center justify-center text-xs">
+                <i class="fa-solid fa-arrow-left text-lg mb-1"></i>왼쪽
+            </button>
+            <div class="grid grid-rows-2 gap-1">
+                <button id="ctrl-rot-cw" class="bg-amber-100 active:bg-amber-200 text-amber-700 p-1 rounded-lg font-bold text-[10px]">
+                    <i class="fa-solid fa-rotate-right"></i> 우회전
+                </button>
+                <button id="ctrl-rot-ccw" class="bg-amber-50 active:bg-amber-100 text-amber-600 p-1 rounded-lg font-bold text-[10px]">
+                    <i class="fa-solid fa-rotate-left"></i> 좌회전
+                </button>
+            </div>
+            <button id="ctrl-right" class="bg-sky-100 active:bg-sky-200 text-sky-700 p-3 rounded-xl font-bold flex flex-col items-center justify-center text-xs">
+                <i class="fa-solid fa-arrow-right text-lg mb-1"></i>오른쪽
+            </button>
+            <button id="ctrl-drop" class="bg-emerald-100 active:bg-emerald-200 text-emerald-700 p-3 rounded-xl font-bold flex flex-col items-center justify-center text-xs">
+                <i class="fa-solid fa-angles-down text-lg mb-1"></i>드롭
+            </button>
+        </div>
+        
+        <!-- 하단 정보 -->
+        <footer class="mt-6 text-center text-gray-400 text-xs pb-4">
+            <p>© 2026 Sponge & Bubble Tetris. Designed with 🫧</p>
+        </footer>
+    </div>
+
+    <!-- 오디오 활성화 안내 모달 (크롬 브라우저 자동재생 정책 대응) -->
+    <div id="audio-toast" class="fixed bottom-4 right-4 bg-sky-500 text-white px-4 py-3 rounded-xl shadow-lg border border-sky-400 flex items-center gap-3 transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <i class="fa-solid fa-circle-info text-lg"></i>
+        <span class="text-sm font-semibold">화면을 탭/클릭하면 맑고 청량한 버블 효과음이 시작됩니다!</span>
+        <button onclick="dismissAudioToast()" class="text-white hover:text-sky-100 font-bold text-sm">닫기</button>
+    </div>
+
+    <script>
+        // --- 1. Web Audio API를 이용한 청량한 버블 사운드 합성 엔진 ---
+        let audioCtx = null;
+        let isMuted = false;
+
+        function initAudio() {
+            if (audioCtx) return;
+            // Web Audio API 초기화
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+
+        // 음소거 해제 / 초기 활성화를 위한 리스너들
+        document.body.addEventListener('click', () => {
+            initAudio();
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }, { once: false });
+
+        // 버블 사운드 트리거 유틸리티 (Web Audio를 사용하여 하드코딩된 신디사이저로 버블 사운드 생성)
+        function playBubbleSound(type) {
+            if (isMuted || !audioCtx) return;
+            if (audioCtx.state === 'suspended') return;
+
+            const now = audioCtx.currentTime;
+
+            switch (type) {
+                case 'move': // 블록 좌우 이동: 가볍고 짧은 "톡" 소리
+                    {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(450, now);
+                        osc.frequency.exponentialRampToValueAtTime(750, now + 0.05);
+
+                        gain.gain.setValueAtTime(0.08, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        osc.start(now);
+                        osc.stop(now + 0.06);
+                    }
+                    break;
+
+                case 'rotate': // 블록 회전: 물방울이 위로 솟는 "뽀글" 소리
+                    {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(300, now);
+                        osc.frequency.exponentialRampToValueAtTime(1100, now + 0.08);
+
+                        gain.gain.setValueAtTime(0.12, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        osc.start(now);
+                        osc.stop(now + 0.1);
+                    }
+                    break;
+
+                case 'land': // 블록 바닥 터치: 조금 무거운 "뿍" 소리
+                    {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(250, now);
+                        osc.frequency.exponentialRampToValueAtTime(150, now + 0.1);
+
+                        gain.gain.setValueAtTime(0.2, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        osc.start(now);
+                        osc.stop(now + 0.13);
+                    }
+                    break;
+
+                case 'clear': // 한 줄 지워질 때: 청량하게 방울터지는 "뽀글뽀글톡!" 소리 (다중 오실레이터)
+                    {
+                        for (let i = 0; i < 4; i++) {
+                            const delay = i * 0.06;
+                            const osc = audioCtx.createOscillator();
+                            const gain = audioCtx.createGain();
+                            
+                            osc.type = 'sine';
+                            const baseFreq = 600 + (i * 200);
+                            osc.frequency.setValueAtTime(baseFreq, now + delay);
+                            osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.8, now + delay + 0.12);
+
+                            gain.gain.setValueAtTime(0.15, now + delay);
+                            gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.13);
+
+                            osc.connect(gain);
+                            gain.connect(audioCtx.destination);
+                            osc.start(now + delay);
+                            osc.stop(now + delay + 0.15);
+                        }
+                    }
+                    break;
+
+                case 'gameover': // 게임 오버: 방울이 슈우우 내려가면서 꺼지는 소리
+                    {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(400, now);
+                        osc.frequency.exponentialRampToValueAtTime(80, now + 0.8);
+
+                        gain.gain.setValueAtTime(0.25, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        osc.start(now);
+                        osc.stop(now + 0.8);
+                    }
+                    break;
+                
+                case 'start': // 게임 시작: 기분 좋게 뽀로롱 올라가는 소리
+                    {
+                        const freqs = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99]; // 도미솔도미솔 코드음
+                        freqs.forEach((freq, idx) => {
+                            const delay = idx * 0.08;
+                            const osc = audioCtx.createOscillator();
+                            const gain = audioCtx.createGain();
+                            osc.type = 'sine';
+                            osc.frequency.setValueAtTime(freq, now + delay);
+                            osc.frequency.exponentialRampToValueAtTime(freq * 1.1, now + delay + 0.15);
+                            
+                            gain.gain.setValueAtTime(0.1, now + delay);
+                            gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.15);
+
+                            osc.connect(gain);
+                            gain.connect(audioCtx.destination);
+                            osc.start(now + delay);
+                            osc.stop(now + delay + 0.16);
+                        });
+                    }
+                    break;
+            }
+        }
+
+        // --- 2. 배경 둥실둥실 버블 발생 스크립트 ---
+        const bgBubblesContainer = document.getElementById('bg-bubbles');
+        function createBgBubble() {
+            const bubble = document.createElement('div');
+            bubble.classList.add('bubble');
+            
+            const size = Math.random() * 35 + 10; // 10px ~ 45px
+            bubble.style.width = `${size}px`;
+            bubble.style.height = `${size}px`;
+            
+            const left = Math.random() * 100; // 0% ~ 100%
+            bubble.style.left = `${left}%`;
+            
+            // 약간의 지그재그 유동 애니메이션용 커스텀 변수
+            const drift = (Math.random() * 150 - 75) + 'px';
+            bubble.style.setProperty('--custom-drift', drift);
+            
+            const duration = Math.random() * 6 + 5; // 5초 ~ 11초
+            bubble.style.animationDuration = `${duration}s`;
+
+            bgBubblesContainer.appendChild(bubble);
+
+            // 애니메이션 완료 시 요소 제거
+            setTimeout(() => {
+                bubble.remove();
+            }, duration * 1000);
+        }
+        // 주기적으로 버블 스폰
+        setInterval(createBgBubble, 800);
+
+        // --- 3. 오디오 안내 토스트 메시지 컨트롤 ---
+        setTimeout(() => {
+            const toast = document.getElementById('audio-toast');
+            toast.style.transform = 'translateY(0)';
+            toast.style.opacity = '1';
+        }, 1500);
+
+        function dismissAudioToast() {
+            const toast = document.getElementById('audio-toast');
+            toast.style.transform = 'translateY(20px)';
+            toast.style.opacity = '0';
+            setTimeout(() => toast.remove(), 300);
+        }
+        
+        // --- 4. 게임 핵심 데이터 및 블록 정의 ---
+        // 창의적인 스폰지 느낌의 블록 모양 정의 (둥글둥글하고 다채로운 픽셀 형태)
+        // 각 테트리미노는 자체 고유 파스텔 소프트 컬러 테마를 가집니다.
+        const SPONGE_PIECES = {
+            'I': {
+                shape: [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]],
+                color: '#38bdf8', // 스카이 블루 (말랑 물 스폰지)
+                shadow: 'rgba(56, 189, 248, 0.4)'
+            },
+            'J': {
+                shape: [[1,0,0], [1,1,1], [0,0,0]],
+                color: '#818cf8', // 소프트 인디고 (포도맛 스폰지)
+                shadow: 'rgba(129, 140, 248, 0.4)'
+            },
+            'L': {
+                shape: [[0,0,1], [1,1,1], [0,0,0]],
+                color: '#fb923c', // 크리미 오렌지 (오렌지 젤리)
+                shadow: 'rgba(251, 146, 60, 0.4)'
+            },
+            'O': {
+                shape: [[1,1], [1,1]],
+                color: '#facc15', // 치즈 옐로우 (스폰지밥 비주얼)
+                shadow: 'rgba(250, 204, 21, 0.4)'
+            },
+            'S': {
+                shape: [[0,1,1], [1,1,0], [0,0,0]],
+                color: '#4ade80', // 라임 그린 (알로에 스폰지)
+                shadow: 'rgba(74, 222, 128, 0.4)'
+            },
+            'T': {
+                shape: [[0,1,0], [1,1,1], [0,0,0]],
+                color: '#c084fc', // 코튼 퍼플 (솜사탕 스폰지)
+                shadow: 'rgba(192, 132, 252, 0.4)'
+            },
+            'Z': {
+                shape: [[1,1,0], [0,1,1], [0,0,0]],
+                color: '#f472b6', // 버블껌 핑크 (스트로베리 솜)
+                shadow: 'rgba(244, 114, 182, 0.4)'
+            },
+            // 창의적 스폰지 폼 1: 하트 모양
+            'H': {
+                shape: [
+                    [1,0,1],
+                    [1,1,1],
+                    [0,1,0]
+                ],
+                color: '#fb7185', // 로즈 핑크
+                shadow: 'rgba(251, 113, 133, 0.4)'
+            },
+            // 창의적 스폰지 폼 2: 플러스 보너스 스폰지 (크로스)
+            'P': {
+                shape: [
+                    [0,1,0],
+                    [1,1,1],
+                    [0,1,0]
+                ],
+                color: '#2dd4bf', // 민트 그린
+                shadow: 'rgba(45, 212, 191, 0.4)'
+            }
+        };
+
+        const PIECE_TYPES = ['I', 'J', 'L', 'O', 'S', 'T', 'Z', 'H', 'P'];
+
+        // --- 5. 캠버스 세팅 및 물리 모사 변수 ---
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const nextCanvas = document.getElementById('next-canvas');
+        const nextCtx = nextCanvas.getContext('2d');
+        const holdCanvas = document.getElementById('hold-canvas');
+        const holdCtx = holdCanvas.getContext('2d');
+
+        const ROWS = 20;
+        const COLS = 10;
+        const BLOCK_SIZE = 30; // 300px width x 600px height
+
+        // 게임 보드 판 배열 데이터 (빈 공간 = 0, 채워진 공간 = 블록의 색상 문자열)
+        let board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+
+        // 게임 핵심 상태 변수
+        let currentPiece = null;
+        let currentX = 0;
+        let currentY = 0;
+        let nextPieceType = '';
+        let holdPieceType = '';
+        let hasHeldThisTurn = false;
+
+        let score = 0;
+        let level = 1;
+        let linesClearedTotal = 0;
+        let isGameOver = false;
+        let isGamePaused = true;
+        let lastDropTime = 0;
+        let dropInterval = 1000; // ms 단위 낙하 딜레이
+
+        // 물방울 파티클 목록 (라인데코 제거 시 사방으로 톡톡 튀는 비주얼 효과)
+        let particles = [];
+
+        // --- 6. 조각 유틸리티 함수 ---
+        // 새로운 무작위 블록 하나 가져오기
+        function getRandomPieceType() {
+            return PIECE_TYPES[Math.floor(Math.random() * PIECE_TYPES.length)];
+        }
+
+        // 새 블록 스폰
+        function spawnPiece() {
+            if (nextPieceType === '') {
+                nextPieceType = getRandomPieceType();
+            }
+            
+            const type = nextPieceType;
+            nextPieceType = getRandomPieceType();
+            
+            currentPiece = {
+                type: type,
+                matrix: JSON.parse(JSON.stringify(SPONGE_PIECES[type].shape)),
+                color: SPONGE_PIECES[type].color,
+                shadow: SPONGE_PIECES[type].shadow
+            };
+
+            // 그리드 가로 중앙 부근에 배치
+            currentX = Math.floor((COLS - currentPiece.matrix[0].length) / 2);
+            currentY = 0;
+
+            // 소환 즉시 충돌 체크 -> 게임 오버
+            if (checkCollision(currentPiece.matrix, currentX, currentY)) {
+                isGameOver = true;
+                isGamePaused = true;
+                playBubbleSound('gameover');
+                showOverlay('Game Over', `앗, 물방울이 꽉 찼어요!<br>최종 점수: <b class="text-sky-600">${score}점</b>`);
+            }
+
+            drawNext();
+        }
+
+        // 충돌 판정 함수
+        function checkCollision(matrix, xOffset, yOffset) {
+            for (let r = 0; r < matrix.length; r++) {
+                for (let c = 0; c < matrix[r].length; c++) {
+                    if (matrix[r][c] !== 0) {
+                        const targetX = xOffset + c;
+                        const targetY = yOffset + r;
+
+                        // 보드 벽면 충돌 체크
+                        if (targetX < 0 || targetX >= COLS || targetY >= ROWS) {
+                            return true;
+                        }
+                        // 이미 다른 블록이 쌓인 자리인지 체크
+                        if (targetY >= 0 && board[targetY][targetX] !== 0) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // 스폰지 보드에 고정시키기
+        function lockPiece() {
+            const matrix = currentPiece.matrix;
+            for (let r = 0; r < matrix.length; r++) {
+                for (let c = 0; c < matrix[r].length; c++) {
+                    if (matrix[r][c] !== 0) {
+                        const targetY = currentY + r;
+                        const targetX = currentX + c;
+                        if (targetY >= 0) {
+                            board[targetY][targetX] = {
+                                color: currentPiece.color,
+                                shadow: currentPiece.shadow,
+                                scaleY: 0.85, // 찰랑거리는 스폰지 수축효과를 위한 초기 스케일값
+                                squishTimer: 10 // 애니메이션 사이클 카운터
+                            };
+                        }
+                    }
+                }
+            }
+            
+            playBubbleSound('land');
+            checkLineClears();
+            hasHeldThisTurn = false;
+            spawnPiece();
+        }
+
+        // 라인 클리어 검사 및 이펙트 소환
+        function checkLineClears() {
+            let linesClearedThisTurn = 0;
+            const clearedLinesIndices = [];
+
+            for (let r = ROWS - 1; r >= 0; r--) {
+                const isLineFull = board[r].every(cell => cell !== 0);
+                if (isLineFull) {
+                    linesClearedThisTurn++;
+                    clearedLinesIndices.push(r);
+                    
+                    // 파티클 소환 (물방울 튀는 이펙트)
+                    for (let c = 0; c < COLS; c++) {
+                        const cellColor = board[r][c].color;
+                        createRowBubbleParticles(c, r, cellColor);
+                    }
+                }
+            }
+
+            if (linesClearedThisTurn > 0) {
+                // 라인 삭제 애니메이션 유도를 위해 잠깐 딜레이를 주어 배열 재정렬 가능
+                clearedLinesIndices.forEach(r => {
+                    board.splice(r, 1);
+                    board.unshift(Array(COLS).fill(0));
+                });
+
+                // 점수 계산 (클래식 테트리스 점수 공식 가미 + 보너스)
+                const basePoints = [0, 100, 300, 500, 800, 1200]; // 다중 행 클리어 보너스 높음
+                score += (basePoints[linesClearedThisTurn] || 1000) * level;
+                linesClearedTotal += linesClearedThisTurn;
+                
+                // 10줄 단위 레벨업
+                level = Math.floor(linesClearedTotal / 10) + 1;
+                // 속도 가속화
+                dropInterval = Math.max(100, 1000 - (level * 80));
+
+                playBubbleSound('clear');
+                updateUI();
+                triggerCanvasShake();
+            }
+        }
+
+        // 가로줄 한 칸 한 칸마다 귀여운 파티클 분사
+        function createRowBubbleParticles(col, row, color) {
+            const x = col * BLOCK_SIZE + BLOCK_SIZE / 2;
+            const y = row * BLOCK_SIZE + BLOCK_SIZE / 2;
+            
+            // 한 블록 격자당 3개 내외 물방울 소환
+            for (let i = 0; i < 3; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() * 4 - 2),
+                    vy: (Math.random() * -5 - 2), // 위쪽 방향으로 솟구침
+                    radius: Math.random() * 6 + 3,
+                    color: color,
+                    alpha: 1,
+                    life: Math.random() * 30 + 20
+                });
+            }
+        }
+
+        // 조각 회전하기 (SRS 기반 유사 회전)
+        function rotatePiece(direction) {
+            const matrix = currentPiece.matrix;
+            const N = matrix.length;
+            const rotated = Array.from({ length: N }, () => Array(N).fill(0));
+
+            for (let r = 0; r < N; r++) {
+                for (let c = 0; c < N; c++) {
+                    if (direction === 'cw') {
+                        rotated[c][N - 1 - r] = matrix[r][c]; // 시계방향
+                    } else {
+                        rotated[N - 1 - c][r] = matrix[r][c]; // 반시계방향
+                    }
+                }
+            }
+
+            // 회전 시 벽에 끼면 킥(Kick) 조치
+            const originalMatrix = currentPiece.matrix;
+            currentPiece.matrix = rotated;
+
+            let kickSuccess = false;
+            const kicks = [0, -1, 1, -2, 2]; // 밀어내는 시도 오프셋들
+            for (let i = 0; i < kicks.length; i++) {
+                if (!checkCollision(currentPiece.matrix, currentX + kicks[i], currentY)) {
+                    currentX += kicks[i];
+                    kickSuccess = true;
+                    break;
+                }
+            }
+
+            if (kickSuccess) {
+                playBubbleSound('rotate');
+                // 말랑 느낌의 회전 연출을 위한 로컬 변수 주입 가능
+            } else {
+                currentPiece.matrix = originalMatrix; // 회전 실패 시 원복
+            }
+        }
+
+        // 조각 아래로 떨어뜨리기
+        function dropPiece() {
+            currentY++;
+            if (checkCollision(currentPiece.matrix, currentX, currentY)) {
+                currentY--;
+                lockPiece();
+                return false;
+            }
+            return true;
+        }
+
+        // 즉시 낙하 (하드 드롭)
+        function hardDrop() {
+            let dropCount = 0;
+            while (!checkCollision(currentPiece.matrix, currentX, currentY + 1)) {
+                currentY++;
+                dropCount++;
+            }
+            // 하드 드롭 후에는 즉시 스폰지가 안착하는 충격 효과 추가
+            score += dropCount * 2;
+            lockPiece();
+            updateUI();
+        }
+
+        // 조각 홀드 시스템
+        function holdPiece() {
+            if (hasHeldThisTurn) return; // 한 라운드에 연속 홀드 방지
+
+            const currentType = currentPiece.type;
+
+            if (holdPieceType === '') {
+                holdPieceType = currentType;
+                spawnPiece(); // 다음 조각 불러오기
+            } else {
+                const temp = holdPieceType;
+                holdPieceType = currentType;
+                
+                // 스폰 위치 재설정
+                currentPiece = {
+                    type: temp,
+                    matrix: JSON.parse(JSON.stringify(SPONGE_PIECES[temp].shape)),
+                    color: SPONGE_PIECES[temp].color,
+                    shadow: SPONGE_PIECES[temp].shadow
+                };
+                currentX = Math.floor((COLS - currentPiece.matrix[0].length) / 2);
+                currentY = 0;
+            }
+
+            hasHeldThisTurn = true;
+            playBubbleSound('rotate');
+            drawHold();
+        }
+
+        // --- 7. 비주얼 렌더링 루프 (Canvas & 둥글둥글 말랑 스폰지 효과) ---
+        let shakeTimer = 0;
+
+        function triggerCanvasShake() {
+            shakeTimer = 15; // 쉐이크 프레임 카운터
+        }
+
+        // 둥근 사각형 그리기 유틸리티 (스폰지 블록 둥글게 렌더링)
+        function drawRoundedRect(ctx, x, y, width, height, radius, fill, stroke, shadowColor) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+
+            // 은은한 글로우 및 입체감 섀도우 추가
+            if (shadowColor) {
+                ctx.shadowColor = shadowColor;
+                ctx.shadowBlur = 8;
+                ctx.shadowOffsetX = 1;
+                ctx.shadowOffsetY = 3;
+            }
+
+            ctx.fillStyle = fill;
+            ctx.fill();
+
+            // 입체적인 비눗방울 하이라이트 (스폰지 상단에 밝은 타원 그리기)
+            ctx.shadowColor = 'transparent'; // 하이라이트에는 섀도우 제거
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+            ctx.beginPath();
+            ctx.ellipse(x + width * 0.3, y + height * 0.3, width * 0.2, height * 0.12, Math.PI / -4, 0, 2 * Math.PI);
+            ctx.fill();
+
+            // 안쪽 테두리선으로 부드럽게 마무리
+            ctx.strokeStyle = stroke || 'rgba(255, 255, 255, 0.5)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        // 전체 게임판 렌더링
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 라인 클리어 시 화면 흔들림 연출
+            ctx.save();
+            if (shakeTimer > 0) {
+                const dx = (Math.random() * 6 - 3);
+                const dy = (Math.random() * 6 - 3);
+                ctx.translate(dx, dy);
+                shakeTimer--;
+            }
+
+            // 1. 그리드 가이드라인 그리기 (은은하고 귀엽게 땡땡이 격자)
+            ctx.fillStyle = 'rgba(14, 165, 233, 0.05)';
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    ctx.beginPath();
+                    ctx.arc(c * BLOCK_SIZE + BLOCK_SIZE/2, r * BLOCK_SIZE + BLOCK_SIZE/2, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // 2. 고정된 스폰지 블록들 그리기
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const block = board[r][c];
+                    if (block !== 0) {
+                        // 스폰지 안착 시의 탄성 물컹거림 연출 연산
+                        let squishY = 1.0;
+                        if (block.squishTimer && block.squishTimer > 0) {
+                            block.squishTimer--;
+                            // 사인파를 이용해 출렁거림(수축후 복원) 모사
+                            squishY = 1.0 + Math.sin(block.squishTimer * 0.8) * 0.1;
+                        }
+
+                        const drawX = c * BLOCK_SIZE;
+                        const drawY = r * BLOCK_SIZE;
+                        
+                        ctx.save();
+                        // 해당 블록 위치 기준으로 크기 변형 적용
+                        ctx.translate(drawX + BLOCK_SIZE / 2, drawY + BLOCK_SIZE);
+                        ctx.scale(1 / squishY, squishY);
+                        
+                        drawRoundedRect(
+                            ctx,
+                            -BLOCK_SIZE / 2 + 1.5,
+                            -BLOCK_SIZE + 1.5,
+                            BLOCK_SIZE - 3,
+                            BLOCK_SIZE - 3,
+                            8,
+                            block.color,
+                            'rgba(255,255,255,0.6)',
+                            block.shadow
+                        );
+                        ctx.restore();
+                    }
+                }
+            }
+
+            // 3. 현재 떨어지는 스폰지 조각 그리기
+            if (currentPiece) {
+                const matrix = currentPiece.matrix;
+                
+                // 가이드 고스트 블록 그리기 (바닥 어디에 떨어질지 흐리게 버블 가이드라인 표시)
+                let ghostY = currentY;
+                while (!checkCollision(matrix, currentX, ghostY + 1)) {
+                    ghostY++;
+                }
+
+                for (let r = 0; r < matrix.length; r++) {
+                    for (let c = 0; c < matrix[r].length; c++) {
+                        if (matrix[r][c] !== 0) {
+                            // 고스트 그리기
+                            drawRoundedRect(
+                                ctx,
+                                (currentX + c) * BLOCK_SIZE + 2,
+                                (ghostY + r) * BLOCK_SIZE + 2,
+                                BLOCK_SIZE - 4,
+                                BLOCK_SIZE - 4,
+                                8,
+                                'rgba(255, 255, 255, 0.05)',
+                                currentPiece.color, // 테두리선만 조각 색으로 표시
+                                null
+                            );
+
+                            // 현재 실시간 스폰지 조각 그리기
+                            drawRoundedRect(
+                                ctx,
+                                (currentX + c) * BLOCK_SIZE + 1.5,
+                                (currentY + r) * BLOCK_SIZE + 1.5,
+                                BLOCK_SIZE - 3,
+                                BLOCK_SIZE - 3,
+                                8,
+                                currentPiece.color,
+                                'rgba(255,255,255,0.7)',
+                                currentPiece.shadow
+                            );
+                        }
+                    }
+                }
+            }
+
+            // 4. 물방울 파티클 이펙트 업데이트 및 그리기
+            updateAndDrawParticles();
+
+            ctx.restore();
+        }
+
+        // 파티클 물리 업데이트 및 Canvas 드로잉
+        function updateAndDrawParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.15; // 미세한 중력 효과 적용
+                p.life--;
+                p.alpha = Math.max(0, p.life / 30);
+
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                // 물방울 글로우 및 입체 하이라이트가 포함된 원형 드로잉
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fillStyle = p.color;
+                ctx.fill();
+
+                // 버블 내부 하이라이트
+                ctx.beginPath();
+                ctx.arc(p.x - p.radius * 0.3, p.y - p.radius * 0.3, p.radius * 0.3, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+                ctx.fill();
+
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        // NEXT 스폰지 미리보기 그리기
+        function drawNext() {
+            nextCtx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+            if (!nextPieceType) return;
+
+            const piece = SPONGE_PIECES[nextPieceType];
+            const matrix = piece.shape;
+            const size = 18; // 미리보기 스케일 맞춤형 블록사이즈
+            const offset = (nextCanvas.width - (matrix[0].length * size)) / 2;
+            const offsetY = (nextCanvas.height - (matrix.length * size)) / 2;
+
+            for (let r = 0; r < matrix.length; r++) {
+                for (let c = 0; c < matrix[r].length; c++) {
+                    if (matrix[r][c] !== 0) {
+                        drawRoundedRect(
+                            nextCtx,
+                            offset + c * size + 1,
+                            offsetY + r * size + 1,
+                            size - 2,
+                            size - 2,
+                            5,
+                            piece.color,
+                            'rgba(255, 255, 255, 0.6)',
+                            piece.shadow
+                        );
+                    }
+                }
+            }
+        }
+
+        // HOLD 스폰지 미리보기 그리기
+        function drawHold() {
+            holdCtx.clearRect(0, 0, holdCanvas.width, holdCanvas.height);
+            if (!holdPieceType) return;
+
+            const piece = SPONGE_PIECES[holdPieceType];
+            const matrix = piece.shape;
+            const size = 18;
+            const offset = (holdCanvas.width - (matrix[0].length * size)) / 2;
+            const offsetY = (holdCanvas.height - (matrix.length * size)) / 2;
+
+            for (let r = 0; r < matrix.length; r++) {
+                for (let c = 0; c < matrix[r].length; c++) {
+                    if (matrix[r][c] !== 0) {
+                        drawRoundedRect(
+                            holdCtx,
+                            offset + c * size + 1,
+                            offsetY + r * size + 1,
+                            size - 2,
+                            size - 2,
+                            5,
+                            piece.color,
+                            'rgba(255, 255, 255, 0.6)',
+                            piece.shadow
+                        );
+                    }
+                }
+            }
+        }
+
+        // --- 8. 상태창 업데이트 유틸 ---
+        function updateUI() {
+            document.getElementById('score-val').textContent = score;
+            document.getElementById('level-val').textContent = level;
+            document.getElementById('lines-val').textContent = linesClearedTotal;
+        }
+
+        // 오버레이 창 활성 제어
+        const overlay = document.getElementById('game-overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+
+        function showOverlay(title, desc) {
+            overlayTitle.innerHTML = title;
+            overlayDesc.innerHTML = desc;
+            startBtn.textContent = '다시 시작하기';
+            overlay.classList.remove('opacity-0', 'pointer-events-none');
+            overlay.classList.add('opacity-100');
+        }
+
+        function hideOverlay() {
+            overlay.classList.add('opacity-0', 'pointer-events-none');
+            overlay.classList.remove('opacity-100');
+        }
+
+        // --- 9. 사용자 인풋 및 키보드 이벤트 ---
+        window.addEventListener('keydown', e => {
+            if (isGamePaused || isGameOver) return;
+
+            switch (e.key.toLowerCase()) {
+                case 'arrowleft':
+                    if (!checkCollision(currentPiece.matrix, currentX - 1, currentY)) {
+                        currentX--;
+                        playBubbleSound('move');
+                    }
+                    break;
+                case 'arrowright':
+                    if (!checkCollision(currentPiece.matrix, currentX + 1, currentY)) {
+                        currentX++;
+                        playBubbleSound('move');
+                    }
+                    break;
+                case 'arrowdown':
+                    if (dropPiece()) {
+                        playBubbleSound('move');
+                    }
+                    break;
+                case 'arrowup':
+                case 'x':
+                    rotatePiece('cw');
+                    break;
+                case 'z':
+                    rotatePiece('ccw');
+                    break;
+                case ' ': // 스페이스바 하드드롭
+                    hardDrop();
+                    break;
+                case 'c':
+                case 'shift':
+                    holdPiece();
+                    break;
+            }
+        });
+
+        // 모바일 가상 컨트롤러 매핑
+        document.getElementById('ctrl-left').addEventListener('click', () => {
+            if (isGamePaused) return;
+            if (!checkCollision(currentPiece.matrix, currentX - 1, currentY)) {
+                currentX--; playBubbleSound('move');
+            }
+        });
+        document.getElementById('ctrl-right').addEventListener('click', () => {
+            if (isGamePaused) return;
+            if (!checkCollision(currentPiece.matrix, currentX + 1, currentY)) {
+                currentX++; playBubbleSound('move');
+            }
+        });
+        document.getElementById('ctrl-rot-cw').addEventListener('click', () => {
+            if (isGamePaused) return; rotatePiece('cw');
+        });
+        document.getElementById('ctrl-rot-ccw').addEventListener('click', () => {
+            if (isGamePaused) return; rotatePiece('ccw');
+        });
+        document.getElementById('ctrl-drop').addEventListener('click', () => {
+            if (isGamePaused) return; hardDrop();
+        });
+        document.getElementById('ctrl-hold').addEventListener('click', () => {
+            if (isGamePaused) return; holdPiece();
+        });
+
+        // 음소거 토글
+        const muteBtn = document.getElementById('mute-btn');
+        const muteIcon = document.getElementById('mute-icon');
+        const muteText = document.getElementById('mute-text');
+
+        muteBtn.addEventListener('click', () => {
+            initAudio();
+            isMuted = !isMuted;
+            if (isMuted) {
+                muteIcon.className = 'fa-solid fa-volume-xmark text-red-500';
+                muteText.textContent = '소리 꺼짐';
+            } else {
+                muteIcon.className = 'fa-solid fa-volume-high text-sky-500';
+                muteText.textContent = '사운드 켜짐';
+                playBubbleSound('move');
+            }
+        });
+
+        // 스타트 버튼 컨트롤러
+        startBtn.addEventListener('click', () => {
+            initAudio();
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            resetGame();
+            hideOverlay();
+            playBubbleSound('start');
+        });
+
+        function resetGame() {
+            board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+            score = 0;
+            level = 1;
+            linesClearedTotal = 0;
+            isGameOver = false;
+            isGamePaused = false;
+            nextPieceType = '';
+            holdPieceType = '';
+            hasHeldThisTurn = false;
+            dropInterval = 1000;
+            particles = [];
+
+            updateUI();
+            spawnPiece();
+            drawHold();
+            
+            // 루프 초기화용 시간 설정
+            lastDropTime = performance.now();
+        }
+
+        // --- 10. 마스터 메인 게임 루프 ---
+        function gameLoop(time) {
+            requestAnimationFrame(gameLoop);
+
+            if (isGamePaused || isGameOver) {
+                // 일시 정지/게임 오버 시에도 부드러운 배경 물방울 및 버블 파티클 움직임은 계속 렌더링되게 설계
+                draw();
+                return;
+            }
+
+            // 낙하 타이밍 체크
+            const delta = time - lastDropTime;
+            if (delta > dropInterval) {
+                dropPiece();
+                lastDropTime = time;
+            }
+
+            draw();
+        }
+
+        // 브라우저 윈도우 로딩 완료 후 즉시 게임 루프 스타트
+        window.onload = function() {
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
